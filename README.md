@@ -13,6 +13,22 @@ simulated, and nothing here is built to defeat another app's anti-cheat or risk 
 
 ---
 
+## Screenshots
+
+| | |
+|---|---|
+| <img src="docs/screenshots/app-running.jpg" width="240"><br>Running: live position, uptime, and the points the server announced | <img src="docs/screenshots/stats-and-test-run.jpg" width="240"><br>A finite test run over several points, with rate, TCP connect time and reconnect counters |
+| <img src="docs/screenshots/notification.jpg" width="240"><br>Foreground service notification: phase, endpoint, open / stop | <img src="docs/screenshots/retrying.jpg" width="240"><br>A real failure as the app reports it: `ECONNREFUSED`, and the backoff before the next try |
+| <img src="docs/screenshots/google-maps.jpg" width="240"><br>Google Maps resolving to the mocked position | <img src="docs/screenshots/google-earth.jpg" width="240"><br>Google Earth on the same fix |
+| <img src="docs/screenshots/developer-options.jpg" width="240"><br>Developer options with Geo Mock selected as the mock location app | <img src="docs/screenshots/quick-settings.jpg" width="240"><br>Quick Settings while the service is running |
+
+Taken on the maintainer's phone running 0.2.x-0.3.x, so the version strings are older than this
+release; 0.4.0 changes none of these screens except that an unconfigured install now shows
+`NOT CONFIGURED`. The only edit is the Wi-Fi SSID, pixelated in two of them. The `10.0.0.x`
+addresses are private-range LAN addresses.
+
+---
+
 ## Why this exists
 
 I run IT infrastructure - servers, networks, firewalls, monitoring. I had not written Kotlin before

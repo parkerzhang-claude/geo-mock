@@ -10,6 +10,20 @@ Kotlin + Jetpack Compose（Material 3，动态取色），UI 和网络都没有�
 
 ---
 
+## 界面截图
+
+| | |
+|---|---|
+| <img src="docs/screenshots/app-running.jpg" width="240"><br>运行中：实时坐标、运行时长、服务器通告的地点列表 | <img src="docs/screenshots/stats-and-test-run.jpg" width="240"><br>多地点的有限测试任务，以及频率、TCP 建连耗时、重连计数 |
+| <img src="docs/screenshots/notification.jpg" width="240"><br>前台服务通知：阶段、服务器地址、打开 / 停止 | <img src="docs/screenshots/retrying.jpg" width="240"><br>一次真实失败按原样呈现：`ECONNREFUSED`，以及下次重试前的退避 |
+| <img src="docs/screenshots/google-maps.jpg" width="240"><br>Google 地图解析到模拟位置 | <img src="docs/screenshots/google-earth.jpg" width="240"><br>Google 地球，同一个定位 |
+| <img src="docs/screenshots/developer-options.jpg" width="240"><br>开发者选项里把 Geo Mock 选为模拟位置应用 | <img src="docs/screenshots/quick-settings.jpg" width="240"><br>服务运行中的快捷设置面板 |
+
+截图取自维护者手机上的 0.2.x–0.3.x，所以版本号比当前发布版旧；0.4.0 没有改动这些界面，只是未配置的安装现在会显示
+`NOT CONFIGURED`。唯一的修改是把 Wi-Fi 名称打码（两张）。图中的 `10.0.0.x` 是私有网段的局域网地址。
+
+---
+
 ## 为什么会有这个项目
 
 我的本职是 IT 基础设施运维——服务器、网络、防火墙、监控。做这个之前我没写过 Kotlin，对 Android 权限模型的理解停留在"用户点同意"。
