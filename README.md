@@ -104,7 +104,9 @@ so nobody has to take my word for more than it is worth.
 What you *can* audit here:
 
 - **This repository's CI runs.** Logs on a third-party platform, not written by me. Every run prints
-  the signer certificate and the APK SHA-256 with `apksigner`.
+  the signer certificate and the APK SHA-256 with `apksigner`. GitHub only serves those logs to a
+  signed-in account, so both values are repeated verbatim in the [v0.4.0 release
+  notes](https://github.com/parkerzhang-claude/geo-mock/releases/tag/v0.4.0), which need no account.
 - **Release APKs.** Recompute and compare against that log, value for value:
   ```
   sha256sum geo-mock-0.4.0.apk

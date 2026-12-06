@@ -68,6 +68,8 @@ adb shell appops get <包名>
 能在这里审计的是：
 
 - **这个仓库自己的 CI 记录。** 第三方平台上的日志，不是我自己写的。每次构建都用 `apksigner` 打印签名证书和 APK 的 SHA-256。
+  GitHub 只对已登录账号开放日志内容，所以这两个值在 [v0.4.0 的 Release
+  说明](https://github.com/parkerzhang-claude/geo-mock/releases/tag/v0.4.0)里逐字重复了一遍，不登录也能看。
 - **Release 里的 APK。** 自己重算，逐个值和那份日志比对：
   ```
   sha256sum geo-mock-0.4.0.apk
