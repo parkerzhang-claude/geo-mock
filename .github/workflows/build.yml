@@ -1,0 +1,52 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }   # parent commit needed by the versionCode check
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      # Claude 2026-12-04: an APK only upgrades in place if versionCode does not go down; a new versionName needs a new versionCode.
+      - name: versionCode check
+        run: |
+          f=app/build.gradle.kts
+          get() { sed -n "s/^ *$1 = \"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p"; }
+          code=$(get versionCode < $f); name=$(get versionName < $f)
+          echo "now: versionCode=$code versionName=$name"
+          test -n "$code" && test -n "$name" || { echo "cannot read versionCode/versionName from $f" >&2; exit 1; }
+          if git cat-file -e HEAD^:$f 2>/dev/null; then
+            pcode=$(git show HEAD^:$f | get versionCode); pname=$(git show HEAD^:$f | get versionName)
+            echo "parent: versionCode=$pcode versionName=$pname"
+            test "$code" -ge "$pcode" || { echo "versionCode went down ($pcode -> $code)" >&2; exit 1; }
+            if [ "$name" != "$pname" ] && [ "$code" = "$pcode" ]; then echo "versionName changed but versionCode did not" >&2; exit 1; fi
+          fi
+      - name: Signing key (fixed, from secrets when present)
+        env: { B64: "${{ secrets.GEO_KEYSTORE_B64 }}" }
+        run: |
+          # Claude 2026-12-06 +08: a clone or fork has no signing secret. Build unsigned there instead of
+          # failing: the build and the tests still prove out, the APK just cannot upgrade a signed install.
+          if [ -z "$B64" ]; then
+            echo "::warning::GEO_KEYSTORE_B64 not set - the release APK will be UNSIGNED"
+            exit 0
+          fi
+          echo "$B64" | base64 -d > "$RUNNER_TEMP/geo-mock.p12"
+          echo "GEO_KEYSTORE_FILE=$RUNNER_TEMP/geo-mock.p12" >> "$GITHUB_ENV"
+      - run: gradle --no-daemon testReleaseUnitTest lintRelease assembleRelease
+        env: { GEO_KEYSTORE_PASS: "${{ secrets.GEO_KEYSTORE_PASS }}" }
+      - name: Signer certs + sha256
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner
+          for a in app/build/outputs/apk/release/*.apk; do
+            sha256sum "$a"
+            "$apksigner" verify --print-certs "$a" || echo "UNSIGNED: no signing secret in this repository"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lint-report, path: app/build/reports/lint-results-release.html, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: geo-mock-release-apk, path: app/build/outputs/apk/release/*.apk }
