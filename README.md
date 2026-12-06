@@ -209,6 +209,9 @@ Release builds are signed with a fixed key from the repository secrets `GEO_KEYS
 `GEO_KEYSTORE_PASS` (PKCS#12, base64), so successive builds upgrade in place - the key was generated
 with `openssl` rather than `keytool`, since the machine had no JDK. A clone or fork without those
 secrets still builds and tests; the release APK comes out unsigned and the workflow log says so.
+In this repository the key is not optional: a missing secret, or an APK that fails
+`apksigner verify`, fails the run. A green build here therefore means the APK really was signed
+with the release key.
 
 R8/minify is off on purpose. Reflection plus Play services would need keep rules, and APK size is
 not a constraint for this app.

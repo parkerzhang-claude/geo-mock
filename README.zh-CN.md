@@ -140,6 +140,8 @@ GitHub Actions，`.github/workflows/build.yml`：`testReleaseUnitTest lintReleas
 - **签名证书和 APK 的 SHA-256** 每次构建都用 `apksigner` 打印到日志里，这样一个 APK 可以对应到产出它的那次提交。这条当时是随手加的，结果成了上面"可验证"那一节的全部依据。
 
 release 构建用仓库 secrets 里的固定密钥签名（`GEO_KEYSTORE_B64` / `GEO_KEYSTORE_PASS`，PKCS#12 + base64），所以每次构建出来的包都能原位升级——这把密钥是用 `openssl` 生成的而不是 `keytool`，因为当时那台机器上没有 JDK。没有这两个 secret 的 clone 或 fork 仍然能构建和测试，只是 release APK 是未签名的，工作流日志里会写明。
+在本仓库里这把密钥不是可选项：secret 缺失、或者 APK 过不了 `apksigner verify`，构建直接失败。
+所以本仓库的绿灯意味着 APK 确实用发布密钥签过名。
 
 R8/minify 是故意关掉的：反射加 Play services 需要写 keep 规则，而这个应用不在乎 APK 体积。
 

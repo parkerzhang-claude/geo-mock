@@ -25,12 +25,20 @@ jobs:
             test "$code" -ge "$pcode" || { echo "versionCode went down ($pcode -> $code)" >&2; exit 1; }
             if [ "$name" != "$pname" ] && [ "$code" = "$pcode" ]; then echo "versionName changed but versionCode did not" >&2; exit 1; fi
           fi
-      - name: Signing key (fixed, from secrets when present)
-        env: { B64: "${{ secrets.GEO_KEYSTORE_B64 }}" }
+      - name: Signing key (required here, optional in a fork)
+        env:
+          B64: "${{ secrets.GEO_KEYSTORE_B64 }}"
+          SIGNING_REPO: "${{ github.repository == 'parkerzhang-claude/geo-mock' }}"
         run: |
-          # Claude 2026-12-06 +08: a clone or fork has no signing secret. Build unsigned there instead of
-          # failing: the build and the tests still prove out, the APK just cannot upgrade a signed install.
+          # Claude 2026-12-06 +08: a clone or fork has no signing secret and still builds, unsigned -
+          # the build and the tests prove out, the APK just cannot upgrade a signed install.
+          # This repository publishes signed Releases, so a missing key here is a failure, not a
+          # warning: a green run has to mean the APK really was signed with the release key.
           if [ -z "$B64" ]; then
+            if [ "$SIGNING_REPO" = "true" ]; then
+              echo "GEO_KEYSTORE_B64 secret missing in the signing repository" >&2
+              exit 1
+            fi
             echo "::warning::GEO_KEYSTORE_B64 not set - the release APK will be UNSIGNED"
             exit 0
           fi
@@ -39,11 +47,22 @@ jobs:
       - run: gradle --no-daemon testReleaseUnitTest lintRelease assembleRelease
         env: { GEO_KEYSTORE_PASS: "${{ secrets.GEO_KEYSTORE_PASS }}" }
       - name: Signer certs + sha256
+        env:
+          SIGNING_REPO: "${{ github.repository == 'parkerzhang-claude/geo-mock' }}"
         run: |
+          # Claude 2026-12-06 +08: in the signing repository a failed verification fails the build,
+          # so a green run is usable as evidence that the published APK is signed. Elsewhere an
+          # unsigned APK is expected and only reported.
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner
           for a in app/build/outputs/apk/release/*.apk; do
             sha256sum "$a"
-            "$apksigner" verify --print-certs "$a" || echo "UNSIGNED: no signing secret in this repository"
+            if ! "$apksigner" verify --print-certs "$a"; then
+              if [ "$SIGNING_REPO" = "true" ]; then
+                echo "apksigner verify failed for $a" >&2
+                exit 1
+              fi
+              echo "UNSIGNED or unverifiable (no signing secret in this repository)"
+            fi
           done
       - uses: actions/upload-artifact@v4
         if: always()
