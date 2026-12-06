@@ -91,8 +91,8 @@ What you *can* audit here:
   the signer certificate and the APK SHA-256 with `apksigner`.
 - **Release APKs.** Recompute and compare against that log, value for value:
   ```
-  sha256sum app-release.apk
-  apksigner verify --print-certs app-release.apk
+  sha256sum geo-mock-0.4.0.apk
+  apksigner verify --print-certs geo-mock-0.4.0.apk
   ```
   If they differ, the APK did not come from that build. (CI artifacts expire after 90 days; Release
   attachments do not, which is why the APKs live there.)
@@ -149,7 +149,7 @@ python3 demo/nmea_demo_server.py --host 0.0.0.0 --port 3001
 Install the app, grant what it needs, point it at that host:
 
 ```
-adb install -r app-release.apk
+adb install -r geo-mock-0.4.0.apk
 adb shell appops set io.geosync.mock android:mock_location allow
 adb shell pm grant io.geosync.mock android.permission.POST_NOTIFICATIONS
 adb shell pm grant io.geosync.mock android.permission.ACCESS_FINE_LOCATION

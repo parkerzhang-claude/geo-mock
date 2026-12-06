@@ -56,8 +56,8 @@ adb shell appops get <包名>
 - **这个仓库自己的 CI 记录。** 第三方平台上的日志，不是我自己写的。每次构建都用 `apksigner` 打印签名证书和 APK 的 SHA-256。
 - **Release 里的 APK。** 自己重算，逐个值和那份日志比对：
   ```
-  sha256sum app-release.apk
-  apksigner verify --print-certs app-release.apk
+  sha256sum geo-mock-0.4.0.apk
+  apksigner verify --print-certs geo-mock-0.4.0.apk
   ```
   对不上，说明这个包不是那次构建出来的。（CI 产物默认只留 90 天，Release 附件不会过期，所以 APK 放在 Release 里。）
 - **源码和一个演示数据源。** clone 下来，跑 `demo/nmea_demo_server.py`，在你自己的设备上把上面描述的行为复现一遍。
@@ -96,7 +96,7 @@ python3 demo/nmea_demo_server.py --host 0.0.0.0 --port 3001
 装上应用，授权，把地址指过去：
 
 ```
-adb install -r app-release.apk
+adb install -r geo-mock-0.4.0.apk
 adb shell appops set io.geosync.mock android:mock_location allow
 adb shell pm grant io.geosync.mock android.permission.POST_NOTIFICATIONS
 adb shell pm grant io.geosync.mock android.permission.ACCESS_FINE_LOCATION
