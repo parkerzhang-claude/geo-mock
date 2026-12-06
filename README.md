@@ -1,5 +1,7 @@
 # Geo Mock
 
+*[中文版 / Chinese](README.zh-CN.md)*
+
 An Android app that takes a position from an NMEA feed on your own network and publishes it to the
 system as a mock GPS location, so every app on the phone sees that position.
 
@@ -7,7 +9,95 @@ Kotlin + Jetpack Compose (Material 3, dynamic colour), no third-party UI or netw
 Built in CI on every push: unit tests, Android lint, release APK.
 
 The mocked locations keep the system `isMock` flag. Nothing here hides that the position is
-simulated, and nothing here is meant to deceive another app or service.
+simulated, and nothing here is built to defeat another app's anti-cheat or risk checks.
+
+---
+
+## Why this exists
+
+I run IT infrastructure - servers, networks, firewalls, monitoring. I had not written Kotlin before
+this, and Android's permission model was, to me, "the user taps Allow".
+
+I needed one Android phone's location to follow an external data source: a TCP feed of NMEA
+sentences (`$GPGGA,...`, the text format a GPS module emits). That is a solved problem - app stores
+have NTRIP clients that do exactly this. I installed one, filled in host and port, connected.
+
+Timeout.
+
+I spent forty minutes treating it as a network problem: ports, firewall rules, a different address,
+a different network, then suspecting a proxy app on the phone. Then I captured on the router and saw
+the thing that reframed it: **zero SYN packets.** The connection request never left the phone.
+
+Two `adb` commands later it took about a minute:
+
+```
+adb shell dumpsys package <package> | grep targetSdk
+adb shell appops get <package>
+```
+
+The phone runs Android 17 (API 37). That app targets 37 and does not declare
+`ACCESS_LOCAL_NETWORK`. Per [Android's local network permission
+documentation](https://developer.android.com/privacy-and-security/local-network-permission), local
+network protections are enforced from Android 17 **for apps targeting Android 17 or higher**, which
+are blocked from the local network by default; the documented symptom is that **TCP connections
+typically result in a timeout error** (`EPERM` for UDP). No error text, no permission prompt.
+`appops set` and `pm grant` are no-ops for a permission the manifest never declared, so from the
+outside that app simply cannot work on this phone until its author ships a build that declares it.
+
+That left one decision worth making: the restriction applies to apps **targeting** 37 or higher, so
+an app that targets 35 is not subject to it. Everything after that decision was implementation.
+
+**The part I actually paid for was the first forty minutes.** When the phone is the suspect, ask the
+phone first instead of guessing at everything around it.
+
+## Three things worth writing down
+
+**1. Mock location is not one switch, it is three.** The first working build set the `gps` test
+provider, and `adb shell dumpsys location` showed the new coordinates - but the map jumped back and
+forth between the target and my real position. Modern Android resolves location over at least three
+independent paths: `LocationManager`'s `gps` provider, its `network` provider (cell and Wi-Fi), and
+Google Play services' fused provider, which is what most apps actually use. Blocking one leaves the
+other two reporting the truth. Taking over all three fixed the jumping - and then the fused
+provider's mock calls threw `SecurityException`, because the *caller* must itself hold
+`ACCESS_FINE_LOCATION`: to publish a fake position you must first be allowed to read a real one.
+
+**2. Keeping it alive was harder than making it work.** Most versions after the feature was complete
+deal with one question - how does this survive on a phone somebody actually uses. A `specialUse`
+foreground service so the process is not killed; a Quick Settings tile so you do not have to open
+the app; a boot receiver so a reboot or an app update does not silently end it; a battery-exemption
+prompt because OEM ROMs kill the socket otherwise; an actionable hint when the OS or the vendor
+blocks networking, instead of "connection failed"; exponential backoff; and a stale guard that
+removes the test providers when no fix has arrived for N seconds, because falling back to real
+positioning beats leaving the system on a frozen coordinate.
+
+**3. A successful connect does not mean a usable link.** 0.3.1 added a backup address, and in
+testing it never switched over. The reason: the TCP connection succeeded and not one byte ever
+arrived. A VPN or tunnel app on the phone completed the handshake itself, then failed at forwarding
+and reset the connection. `connect()` returned success, so the reconnect logic had nothing to fire
+on, and the app waited. 0.3.3 counts "connected but no line received" as a failure and moves to the
+next address. Infrastructure work is full of this - a port answering is not a service working - but
+it was the first time I hit it inside application code.
+
+## What you can verify here
+
+This repository is a **desensitized snapshot**. The original commit history and its build artifacts
+stay private, because the early commits and every archived APK contain the address of my own node.
+So the account above is a claim, not something you can audit from this repository. Stated plainly,
+so nobody has to take my word for more than it is worth.
+
+What you *can* audit here:
+
+- **This repository's CI runs.** Logs on a third-party platform, not written by me. Every run prints
+  the signer certificate and the APK SHA-256 with `apksigner`.
+- **Release APKs.** Recompute and compare against that log, value for value:
+  ```
+  sha256sum app-release.apk
+  apksigner verify --print-certs app-release.apk
+  ```
+  If they differ, the APK did not come from that build. (CI artifacts expire after 90 days; Release
+  attachments do not, which is why the APKs live there.)
+- **The source and a demo source.** Clone it, run `demo/nmea_demo_server.py`, and watch the
+  behaviour described above happen on your own device.
 
 ## How it works
 
@@ -22,23 +112,21 @@ NMEA TCP source (GGA/RMC, 1 Hz)                 Android phone
 - **Parser** (`NmeaParser.kt`): minimal NMEA 0183. `GGA` and `RMC` only, checksum verified, anything
   that is not a valid fix returns `null`. `GGA` quality `0` and `RMC` status `V` are rejected.
 - **Service** (`MockSyncService.kt`): a `specialUse` foreground service holds the TCP socket, parses
-  each line and pushes it to the three providers above. Notification shows phase and endpoint and
-  carries open / stop actions.
-- **Two addresses**: a main address and an optional backup, tried in that order. A host that accepts
-  the connection but sends no line counts as failed, so a tunnel app that swallows the connect does
-  not look like success. After a session that did receive data, the next attempt starts from the main
-  address again.
+  each line and pushes it to the three providers above. The notification shows phase and endpoint
+  and carries open / stop actions.
+- **Two addresses**: a main address and an optional backup, tried in that order, with the
+  "connected but silent" rule from above. After a session that did receive data, the next attempt
+  starts from the main address again.
 - **Reconnect backoff** 2-4-8-15-30 s. **Stale guard**: no valid fix for N seconds (5/10/30,
-  configurable) removes the test providers, so the phone falls back to real positioning instead of
-  freezing on the last mocked point.
+  configurable) removes the test providers.
 - **Provider re-add**: if something else removes our test provider (another mock app, the user
-  re-picking the mock location app), `setTestProviderLocation` throws `IllegalArgumentException`; the
-  service registers once more and retries, and counts the event in the UI.
+  re-picking the mock location app), `setTestProviderLocation` throws `IllegalArgumentException`;
+  the service registers once more, retries, and counts the event in the UI.
 - **Quick Settings tile** for one-tap start/stop. When Android refuses a background
   foreground-service start, the tile goes through an invisible trampoline activity instead.
 - **Resume after reboot or app update**, but only if the user left it running.
-- **Battery**: errors-only logging by default (verbose is a switch in Settings), and the notification
-  and tile are refreshed only when the phase changes, not on every fix.
+- **Battery**: errors-only logging by default (verbose is a switch in Settings), and the
+  notification and tile are refreshed only when the phase changes, not on every fix.
 
 ### No address is built in
 
@@ -91,39 +179,44 @@ GitHub Actions, `.github/workflows/build.yml`: `testReleaseUnitTest lintRelease 
 There is no Gradle wrapper in the repo; CI pins Gradle 8.11.1 and JDK 17. Artifacts:
 `geo-mock-release-apk` and, when lint produced one, `lint-report`.
 
-Two things the workflow checks beyond building:
+Three things the workflow checks beyond building, all of them habits from infrastructure work rather
+than features:
 
+- **lint must pass** (`lintRelease`), not just the compiler.
 - **versionCode never goes down**, and a changed `versionName` needs a new `versionCode` - otherwise
   the APK silently stops being an in-place upgrade. Compared against the parent commit.
-- **Signer certificate and APK SHA-256** are printed with `apksigner` on every build, so the APK you
-  install can be matched to the commit that produced it.
+- **Signer certificate and APK SHA-256** are printed with `apksigner` on every build, so an APK can
+  be matched to the commit that produced it. This one was an afterthought, and it turned out to be
+  the whole basis of the verification section above.
 
 Release builds are signed with a fixed key from the repository secrets `GEO_KEYSTORE_B64` and
-`GEO_KEYSTORE_PASS` (PKCS#12, base64), so successive builds upgrade in place. A clone or fork
-without those secrets still builds and tests: the release APK comes out unsigned, and the workflow
-log says so.
+`GEO_KEYSTORE_PASS` (PKCS#12, base64), so successive builds upgrade in place - the key was generated
+with `openssl` rather than `keytool`, since the machine had no JDK. A clone or fork without those
+secrets still builds and tests; the release APK comes out unsigned and the workflow log says so.
 
 R8/minify is off on purpose. Reflection plus Play services would need keep rules, and APK size is
 not a constraint for this app.
 
 ## Local network access on Android 17
 
-`targetSdk` is **35** deliberately, and `ACCESS_LOCAL_NETWORK` is deliberately **not** declared.
+`targetSdk` is **35** in `app/build.gradle.kts`, deliberately, and `ACCESS_LOCAL_NETWORK` is
+deliberately **not** declared. This is not a setting nobody maintained.
 
-Per [Android's local network permission
-documentation](https://developer.android.com/privacy-and-security/local-network-permission):
-local network protections are enforced from Android 17 (API level 37) **for apps targeting Android 17
-or higher**; apps targeting SDK 36 or lower keep local network access through an implicit grant that
+Per the [local network permission
+documentation](https://developer.android.com/privacy-and-security/local-network-permission): local
+network protections are enforced from Android 17 (API level 37) **for apps targeting Android 17 or
+higher**; apps targeting SDK 36 or lower keep local network access through an implicit grant that
 comes with the `INTERNET` permission, and the documentation says not to declare or request
-`ACCESS_LOCAL_NETWORK` before targeting SDK 37. The same page notes that when a local network
-request does fail for a missing permission, **TCP connections typically surface as a timeout**, with
-`EPERM` for UDP.
+`ACCESS_LOCAL_NETWORK` before targeting SDK 37. The Android 16 opt-in configuration
+(`RESTRICT_LOCAL_NETWORK` / `NEARBY_WIFI_DEVICES`) is deprecated. When a local network request does
+fail for a missing permission, the same page states that **TCP connections typically result in a
+timeout error**, with `EPERM` for UDP.
 
 A timeout is also what an OEM network restriction looks like from inside the app, which is why
 `connectError()` turns `EPERM` / `EACCES` / `Permission denied` into an actionable hint pointing at
 the per-app network switches rather than printing a raw errno.
 
-Raising `targetSdk` to 37 or higher means declaring `ACCESS_LOCAL_NETWORK` and requesting it at
+Raising `targetSdk` to 37 or higher means declaring `ACCESS_LOCAL_NETWORK`, requesting it at
 runtime, and handling denial and revocation.
 
 ## Security
@@ -160,6 +253,13 @@ maintainer's machine. Losing it costs one uninstall and reinstall.
 | 0.2.2 | Declare the location permission the fused mock mode needs |
 | 0.2.1 | Mock network provider and Play services fused mock mode, so Google apps stop blending real Wi-Fi fixes |
 | 0.2.0 | Kotlin / Compose M3 rewrite, tile, backoff, stale guard, DataStore |
+
+## Intended use
+
+Development and testing of location-dependent functionality: debugging map applications, validating
+LBS behaviour, replaying GNSS data. Android's mock location is a platform developer feature and
+requires the user to pick a mock location app by hand in Developer options. This project does not
+target, and makes no claim about, any application's anti-cheat or risk controls.
 
 ## License
 
